@@ -8,6 +8,13 @@ asterisk_endpoints: []
 asterisk_external_ip: ""
 asterisk_local_net: ""
 
+# IP-authenticated trunks, off by default. Each one is an endpoint that is recognised
+# only by the address a request comes from (identify_by = ip), never by the name in
+# the From header. Example: [{name: "provider", match: ["198.51.100.0/24"]}]
+# Calls from a trunk may only reach extensions (context from-trunk); nothing here
+# dials out. The addresses must also be in firewall_sip_sources and firewall_rtp_sources.
+asterisk_trunks: []
+
 asterisk_codecs:
   - ulaw
   - alaw

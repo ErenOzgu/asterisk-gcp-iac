@@ -9,6 +9,6 @@ be a few hours of work.
 - [x] `terraform/backend.tf.example` with a `gcs` backend block, and a line in the README on creating the bucket
 - [x] TLS transport for PJSIP: a certificate path variable, a `transport-tls` section behind a switch, and a `verify.sh`
       check with `openssl s_client` (CI converges with a throwaway certificate and TLS on)
-- [ ] An optional IP-authenticated trunk (`asterisk_trunks`), off by default, with a check that an unknown address is
+- [x] An optional IP-authenticated trunk (`asterisk_trunks`), off by default, with a check that an unknown address is
       still refused
 - [ ] A second, optional VM in another zone as a documented cold standby (restore from the snapshot), not failover

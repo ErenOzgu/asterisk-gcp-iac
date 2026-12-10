@@ -13,3 +13,11 @@ exten = 600,1,Answer()
 ; Dial another extension by number.
 exten = _XXX,1,Dial(PJSIP/${EXTEN},20)
  same = n,Hangup()
+{% if asterisk_trunks | length > 0 %}
+
+; Calls from IP-authenticated trunks. They may ring an extension; nothing here dials out,
+; so a trunk cannot be used to place calls through this PBX.
+[from-trunk]
+exten = _XXX,1,Dial(PJSIP/${EXTEN},20)
+ same = n,Hangup()
+{% endif %}

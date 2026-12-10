@@ -128,6 +128,9 @@ jobs:
           firewall_monitoring_sources: ["10.20.0.5/32"]
           asterisk_external_ip: "203.0.113.50"
           asterisk_local_net: "10.0.0.0/8"
+          asterisk_trunks:
+            - name: ci-provider
+              match: ["198.51.100.0/24", "203.0.113.10/32"]
           asterisk_tls_enabled: true
           asterisk_tls_cert_file: /etc/pbx-ci/cert.pem
           asterisk_tls_key_file: /etc/pbx-ci/key.pem

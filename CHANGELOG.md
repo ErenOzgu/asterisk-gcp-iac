@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer
 ## Unreleased
 
 ### Added
+- Optional IP-authenticated trunks: `asterisk_trunks` (name + list of addresses or CIDR ranges) adds an endpoint with
+  `identify_by = ip`, so only the source address identifies it, never the `From` header, plus an `identify` section and
+  an inbound-only `[from-trunk]` context that can ring extensions but not dial out. The role refuses bad names, names
+  that clash with an extension, empty lists and ranges that cover everything. CI converges with a trunk, and
+  `verify.sh` checks that a request naming the trunk from an unlisted address is refused (`sip_register.py --invite`).
 - Optional SIP over TLS: `asterisk_tls_enabled`, `asterisk_tls_cert_file`, `asterisk_tls_key_file` add a `transport-tls`
   (tcp/5061, TLS 1.2 minimum) and the matching host firewall rule; the role refuses to run if the files are missing.
   Terraform gets `sip_tls_enabled` (default `false`) for the VPC rule, with the same `0.0.0.0/0` guard as plain SIP.

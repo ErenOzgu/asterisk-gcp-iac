@@ -58,6 +58,17 @@ if contains 'transport-tls' "$(ast 'pjsip show transports')"; then
   check "the host firewall opens tcp/5061 to the SIP sources" contains 'tcp dport 5061' "$(nft list table inet asterisk_fw 2>&1)"
 fi
 
+# IP-authenticated trunks are optional too (CI converges with one named ci-provider).
+if contains 'ci-provider' "$(ast 'pjsip show identifies')"; then
+  echo "# trunk"
+  identifies="$(ast 'pjsip show identifies')"
+  check "the trunk is identified by its source ranges" contains '198.51.100.0/24' "$identifies"
+  check "the trunk is not matched by name (identify_by = ip)" contains 'identify_by.*: ip' "$(ast 'pjsip show endpoint ci-provider')"
+  # This probe comes from 127.0.0.1, which no trunk lists. Naming the trunk in From must not get it in.
+  check "a request claiming the trunk's name from an unlisted address is refused" bash -c "python3 '$here/sip_register.py' --user ci-provider --invite 101; [ \$? -eq 1 ]"
+  check "the same request for an unlisted name is refused too" bash -c "python3 '$here/sip_register.py' --user not-a-trunk --invite 101; [ \$? -eq 1 ]"
+fi
+
 echo "# fail2ban"
 for _ in $(seq 1 20); do fail2ban-client status asterisk >/dev/null 2>&1 && break; sleep 1; done # jails load a few seconds after a restart
 check "the security log records the failed logins" grep -q 'ChallengeResponseFailed\|InvalidAccountID' /var/log/asterisk/security_log

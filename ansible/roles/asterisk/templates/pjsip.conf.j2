@@ -56,3 +56,23 @@ max_contacts = 1
 remove_existing = yes
 qualify_frequency = 30
 {% endfor %}
+{% for trunk in asterisk_trunks %}
+
+; ---- trunk {{ trunk.name }}: recognised by source address only
+[{{ trunk.name }}]
+type = endpoint
+context = from-trunk
+disallow = all
+allow = {{ asterisk_codecs | join(',') }}
+; Without this, a request whose From user is "{{ trunk.name }}" would match this
+; endpoint from any address, and the endpoint has no password.
+identify_by = ip
+direct_media = no
+rtp_symmetric = yes
+force_rport = yes
+
+[{{ trunk.name }}]
+type = identify
+endpoint = {{ trunk.name }}
+match = {{ trunk.match | join(',') }}
+{% endfor %}
