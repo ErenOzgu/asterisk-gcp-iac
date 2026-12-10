@@ -15,6 +15,32 @@
     label: "{{ item.name }}"
   no_log: true
 
+- name: Check the trunk definitions
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[0-9A-Za-z_-]+$')
+      - item.name not in (asterisk_endpoints | map(attribute='name') | list)
+      - item.match is defined
+      - item.match is sequence and item.match is not string
+      - item.match | length > 0
+      - item.match | reject('match', '^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$') | list | length == 0
+      - item.match | select('search', '(^0\.0\.0\.0$|^::$|/0$)') | list | length == 0
+    fail_msg: >-
+      Trunk "{{ item.name }}": the name may only contain letters, digits, - and _ and must differ
+      from every extension. `match` is a list of IP addresses or CIDR ranges; the whole internet
+      (0.0.0.0/0, ::/0) is refused because the address is the only credential.
+    quiet: true
+  loop: "{{ asterisk_trunks }}"
+  loop_control:
+    label: "{{ item.name | default('?') }}"
+
+- name: Check that trunk names are unique
+  ansible.builtin.assert:
+    that: (asterisk_trunks | map(attribute='name') | unique | list | length) == (asterisk_trunks | length)
+    fail_msg: Two trunks have the same name.
+    quiet: true
+  when: asterisk_trunks | length > 0
+
 - name: Check the TLS settings
   when: asterisk_tls_enabled
   block:

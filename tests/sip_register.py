@@ -7,6 +7,12 @@ network error. With --stay it keeps the registration alive and answers the
 server's OPTIONS "qualify" pings, so Asterisk sees the phone as reachable.
 
     sip_register.py --user 101 --password secret [--server 127.0.0.1:5060] [--stay]
+
+With --invite EXT it sends one INVITE for EXT instead, with --user in the From header and
+no credentials, to see whether the server lets this source address in. Status 1 means it
+asked for authentication or said Forbidden (401, 403, 407); 0 means any other answer.
+
+    sip_register.py --user some-trunk --invite 101
 """
 import argparse
 import hashlib
@@ -42,6 +48,30 @@ def register_request(args, cseq, call_id, tag, auth=None):
     if auth:
         lines.append(auth)
     return ("\r\n".join(lines + ["Content-Length: 0", "", ""])).encode()
+
+
+def invite_request(args, call_id, tag):
+    lines = [
+        f"INVITE sip:{args.invite}@{args.server} SIP/2.0",
+        f"Via: SIP/2.0/UDP 127.0.0.1:{args.port};branch=z9hG4bK{rand()};rport",
+        "Max-Forwards: 70",
+        f"From: <sip:{args.user}@127.0.0.1>;tag={tag}",
+        f"To: <sip:{args.invite}@{args.server}>",
+        f"Call-ID: {call_id}",
+        "CSeq: 1 INVITE",
+        f"Contact: <sip:{args.user}@127.0.0.1:{args.port}>",
+        "User-Agent: sip_register/1.0",
+    ]
+    return ("\r\n".join(lines + ["Content-Length: 0", "", ""])).encode()
+
+
+def invite(sock, args, server):
+    """Send one INVITE and return the first final or ringing status line (100 is skipped)."""
+    sock.sendto(invite_request(args, f"{rand(16)}@sip_register", rand(8)), server)
+    while True:
+        status, _ = answer(sock)
+        if " 100 " not in status:
+            return status
 
 
 def authorization(args, challenge):
@@ -110,12 +140,15 @@ def answer_options(sock, data, addr):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--user", required=True)
-    ap.add_argument("--password", required=True)
+    ap.add_argument("--password", default="")
+    ap.add_argument("--invite", metavar="EXT", help="send an INVITE for EXT without credentials instead of registering")
     ap.add_argument("--server", default="127.0.0.1:5060")
     ap.add_argument("--port", type=int, default=0, help="local UDP port (0 = any)")
     ap.add_argument("--expires", type=int, default=60)
     ap.add_argument("--stay", action="store_true", help="stay registered and answer OPTIONS until killed")
     args = ap.parse_args()
+    if not args.invite and not args.password:
+        ap.error("--password is required unless --invite is given")
 
     host, port = args.server.rsplit(":", 1)
     server = (host, int(port))
@@ -124,6 +157,10 @@ def main():
     args.port = sock.getsockname()[1]
     sock.settimeout(5)
     try:
+        if args.invite:
+            status = invite(sock, args, server)
+            print(status, flush=True)
+            return 1 if re.search(r" (401|403|407) ", status) else 0
         status = register(sock, args, server)
         print(status, flush=True)
         if " 200 " not in status:
