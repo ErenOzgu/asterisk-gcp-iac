@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/), versions follow [SemVer
 ## Unreleased
 
 ### Added
+- Optional cold standby: `standby_zone` (and `standby_restore_snapshot`) add a stopped VM with its own boot disk in
+  another zone of the region, no public address, same tag and service account. Terraform refuses a zone equal to `zone`
+  or outside `region`. The README has the manual move-over steps. The plan check proves nothing exists without the
+  variable, and `negative.sh` checks the standby is `TERMINATED`, in another zone and has no `access_config`.
 - Optional IP-authenticated trunks: `asterisk_trunks` (name + list of addresses or CIDR ranges) adds an endpoint with
   `identify_by = ip`, so only the source address identifies it, never the `From` header, plus an `identify` section and
   an inbound-only `[from-trunk]` context that can ring extensions but not dial out. The role refuses bad names, names

@@ -84,6 +84,31 @@ expect_with_rule() { # expect_with_rule "description" "rule name suffix" "protoc
   rm -f "$tfplan"
 }
 
+expect_standby() { # expect_standby "description" [plan arguments]: a stopped, address-less VM in another zone
+  local desc="$1" out tfplan
+  shift
+  tfplan="$(mktemp)"
+  if ! out="$(plan -out="$tfplan" "$@")"; then
+    echo "[FAIL] $desc"
+    echo "$out" | tail -15
+    failed=1
+  elif "$tf" show -json "$tfplan" | jq -e '
+      [.resource_changes[] | select(.type == "google_compute_instance") | .change.after] as $vms
+      | [$vms[] | select(.name | endswith("-standby"))] as $s
+      | [$vms[] | select(.name | endswith("-standby") | not)] as $p
+      | ($s | length == 1) and ($p | length == 1)
+        and ($s[0].desired_status == "TERMINATED")
+        and ($s[0].zone != $p[0].zone)
+        and (($s[0].network_interface[0].access_config // []) | length == 0)
+        and ([.resource_changes[] | select(.type == "google_compute_address")] | length == 1)' >/dev/null; then
+    echo "[PASS] $desc"
+  else
+    echo "[FAIL] $desc: the plan has no single stopped standby VM without a public address in another zone"
+    failed=1
+  fi
+  rm -f "$tfplan"
+}
+
 expect_refused "SIP open to the internet" "exposes SIP to the whole internet" -var 'sip_source_ranges=["0.0.0.0/0"]'
 expect_accepted "SIP open to the internet when acknowledged" -var 'sip_source_ranges=["0.0.0.0/0"]' -var allow_open_sip=true
 expect_refused "RTP open to the internet" "exposes the media ports to the whole internet" -var 'rtp_source_ranges=["0.0.0.0/0"]'
@@ -95,5 +120,9 @@ expect_refused "a bad project ID" "valid GCP project ID" -var 'project_id=My_Pro
 expect_accepted_without_rule "the monitoring rule disappears when no ranges are given" "-allow-metrics" -var 'monitoring_source_ranges=[]'
 expect_with_rule "SIP over TLS opens tcp/5061 to the SIP ranges when asked" "-allow-sip-tls" "tcp/5061" -var sip_tls_enabled=true
 expect_refused "SIP over TLS open to the internet" "exposes SIP over TLS to the whole internet" -var sip_tls_enabled=true -var 'sip_source_ranges=["0.0.0.0/0"]'
+expect_standby "standby_zone adds a stopped VM without a public address in that zone" -var standby_zone=europe-west3-c
+expect_refused "standby in the same zone as the PBX" "standby_zone must be a different zone" -var standby_zone=europe-west3-b
+expect_refused "standby in another region" "standby_zone must be a different zone" -var standby_zone=europe-west1-b
+expect_refused "a malformed standby zone" "standby_zone must be empty or look like" -var standby_zone=somewhere
 
 exit "$failed"

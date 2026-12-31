@@ -63,6 +63,8 @@ check "the boot disk is snapshotted daily and kept for a week" \
 check "deleting the VM keeps the boot disk, and deleting the disk keeps its snapshots" \
   '([.resource_changes[] | select(.type == "google_compute_instance") | .change.after.boot_disk[0].auto_delete] == [false])
    and ([.resource_changes[] | select(.type == "google_compute_resource_policy") | .change.after.snapshot_schedule_policy[0].retention_policy[0].on_source_disk_delete] == ["KEEP_AUTO_SNAPSHOTS"])'
+check "no standby VM exists unless standby_zone is set" \
+  '[.resource_changes[] | select(.address | test("standby"))] | length == 0'
 check "each admin gets OS Login, an IAP tunnel and the right to act as the VM account" \
   '[.resource_changes[] | select(.type == "google_compute_instance_iam_member" or .type == "google_iap_tunnel_instance_iam_member" or .type == "google_service_account_iam_member")] | length == 3'
 

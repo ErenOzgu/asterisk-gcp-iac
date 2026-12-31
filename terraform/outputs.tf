@@ -32,3 +32,8 @@ output "ssh_command" {
   description = "Interactive login through IAP."
   value       = "gcloud compute ssh ${google_compute_instance.pbx.name} --zone ${google_compute_instance.pbx.zone} --project ${var.project_id} --tunnel-through-iap"
 }
+
+output "standby_instance" {
+  description = "Name and zone of the cold standby VM, or null when standby_zone is empty."
+  value       = length(google_compute_instance.standby) > 0 ? "${google_compute_instance.standby[0].name} (${google_compute_instance.standby[0].zone})" : null
+}

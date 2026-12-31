@@ -158,3 +158,20 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "standby_zone" {
+  description = "Zone for an optional cold standby VM: same machine type, own boot disk, stopped, no public address. Empty means no standby. Must be inside var.region and differ from var.zone. It is a place to restore into, not failover."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.standby_zone == "" || can(regex("^[a-z]+-[a-z]+[0-9]+-[a-z]$", var.standby_zone))
+    error_message = "standby_zone must be empty or look like europe-west3-c."
+  }
+}
+
+variable "standby_restore_snapshot" {
+  description = "Name of a boot disk snapshot to build the standby disk from (see gcloud compute snapshots list). Empty builds it from var.image, which gives a blank Ubuntu for Ansible to converge."
+  type        = string
+  default     = ""
+}
