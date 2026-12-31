@@ -279,6 +279,98 @@ resource "google_compute_instance" "pbx" {
   }
 }
 
+# ---------------------------------------------------------------- cold standby
+# Optional. A second VM in another zone that is created stopped and without a
+# public address, so it costs a disk and nothing else. To use it: restore the
+# disk from a snapshot, move the static address over, start it. See the README.
+
+resource "google_compute_disk" "standby_boot" {
+  #checkov:skip=CKV_GCP_37:Google-managed encryption at rest, same reasoning as the primary boot disk.
+  count = var.standby_zone != "" ? 1 : 0
+
+  name     = "${var.name}-standby-boot"
+  zone     = var.standby_zone
+  type     = "pd-balanced"
+  size     = var.boot_disk_size_gb
+  image    = var.standby_restore_snapshot == "" ? var.image : null
+  snapshot = var.standby_restore_snapshot == "" ? null : var.standby_restore_snapshot
+  labels   = local.labels
+
+  lifecycle {
+    precondition {
+      condition     = var.standby_zone != var.zone && startswith(var.standby_zone, "${var.region}-")
+      error_message = "standby_zone must be a different zone from zone, inside the same region."
+    }
+  }
+}
+
+resource "google_compute_instance" "standby" {
+  #checkov:skip=CKV_GCP_38:Same reasoning as the primary VM: Google-managed encryption at rest, no customer-supplied key.
+  count = var.standby_zone != "" ? 1 : 0
+
+  name                      = "${var.name}-standby"
+  zone                      = var.standby_zone
+  machine_type              = var.machine_type
+  tags                      = [local.tag]
+  labels                    = local.labels
+  can_ip_forward            = false
+  deletion_protection       = var.deletion_protection
+  allow_stopping_for_update = true
+  desired_status            = "TERMINATED"
+
+  boot_disk {
+    source      = google_compute_disk.standby_boot[0].id
+    auto_delete = false
+  }
+
+  # No access_config: the standby has no public address until you move one.
+  network_interface {
+    subnetwork = google_compute_subnetwork.pbx.id
+  }
+
+  service_account {
+    email  = google_service_account.vm.email
+    scopes = ["cloud-platform"]
+  }
+
+  shielded_instance_config {
+    enable_secure_boot          = true
+    enable_vtpm                 = true
+    enable_integrity_monitoring = true
+  }
+
+  scheduling {
+    automatic_restart   = true
+    on_host_maintenance = "MIGRATE"
+  }
+
+  metadata = {
+    enable-oslogin         = "TRUE"
+    block-project-ssh-keys = "TRUE"
+    serial-port-enable     = "FALSE"
+  }
+}
+
+resource "google_compute_instance_iam_member" "standby_os_admin_login" {
+  for_each = var.standby_zone != "" ? toset(var.admin_members) : toset([])
+
+  project       = var.project_id
+  zone          = var.standby_zone
+  instance_name = google_compute_instance.standby[0].name
+  role          = "roles/compute.osAdminLogin"
+  member        = each.value
+}
+
+resource "google_iap_tunnel_instance_iam_member" "standby_tunnel" {
+  for_each = var.standby_zone != "" ? toset(var.admin_members) : toset([])
+
+  project  = var.project_id
+  zone     = var.standby_zone
+  instance = google_compute_instance.standby[0].name
+  role     = "roles/iap.tunnelResourceAccessor"
+  member   = each.value
+}
+
 # ---------------------------------------------------------------- admin access
 # SSH goes through IAP and OS Login: access is an IAM grant, not a key file on
 # the VM. Reaching a VM that has a service account also needs serviceAccountUser.

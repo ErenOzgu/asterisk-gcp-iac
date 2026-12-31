@@ -11,4 +11,4 @@ be a few hours of work.
       check with `openssl s_client` (CI converges with a throwaway certificate and TLS on)
 - [x] An optional IP-authenticated trunk (`asterisk_trunks`), off by default, with a check that an unknown address is
       still refused
-- [ ] A second, optional VM in another zone as a documented cold standby (restore from the snapshot), not failover
+- [x] A second, optional VM in another zone as a documented cold standby (restore from the snapshot), not failover

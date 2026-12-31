@@ -71,6 +71,7 @@ To tear everything down: `terraform apply -var deletion_protection=false`, then 
 | `terraform.tfvars` | `sip_source_ranges` | **Required.** Who may reach SIP: your trunk provider's addresses and your own. No default; `0.0.0.0/0` is refused unless `allow_open_sip = true`. |
 | | `rtp_source_ranges` | Media sources, if they differ from the SIP ones. |
 | | `sip_tls_enabled` | Also open `tcp/5061` to the SIP ranges. Default `false`. |
+| | `standby_zone`, `standby_restore_snapshot` | Optional cold standby VM in another zone of the same region. Empty by default. See [Cold standby](#cold-standby). |
 | | `monitoring_source_ranges` | Your Prometheus. Empty keeps the metrics ports closed. |
 | | `admin_members` | Who may SSH in (`user:you@example.com`). |
 | | `machine_type`, `region`, `zone` | Defaults: `e2-small` in `europe-west3`. |
@@ -85,7 +86,7 @@ Everything below runs on every push.
 
 | Job | What it proves |
 |---|---|
-| **Terraform** | `fmt`, `validate`, then a real `terraform plan` without credentials, which creates nothing. The plan is turned into JSON and checked against **20 promises** ([`check_plan.sh`](terraform/tests/check_plan.sh)): every firewall rule says why it exists, no allow rule open to the world, SSH from the IAP range only, shielded VM, OS Login, no project roles for the service account, snapshots that outlive the VM, and so on. **Eleven bad or borderline inputs** ([`negative.sh`](terraform/tests/negative.sh)): eight must be refused with the module's own messages, three acknowledged or harmless ones must still be accepted (one of them checks that the TLS rule appears with the right port and ranges). Then `tflint` and Checkov. |
+| **Terraform** | `fmt`, `validate`, then a real `terraform plan` without credentials, which creates nothing. The plan is turned into JSON and checked against **21 promises** ([`check_plan.sh`](terraform/tests/check_plan.sh)): every firewall rule says why it exists, no allow rule open to the world, SSH from the IAP range only, shielded VM, OS Login, no project roles for the service account, snapshots that outlive the VM, and so on. **Fifteen bad or borderline inputs** ([`negative.sh`](terraform/tests/negative.sh)): eleven must be refused with the module's own messages, four acknowledged or harmless ones must still be accepted (one checks that the TLS rule appears with the right port and ranges, one that the standby VM is stopped, in another zone and without a public address). Then `tflint` and Checkov. |
 | **Ansible lint** | `ansible-lint` on the *production* profile, `yamllint`, `shellcheck`, a syntax check. |
 | **Converge** on Ubuntu 22.04 and 24.04 | The playbook runs against a real Ubuntu VM with systemd (the GitHub runner): real `apt`, real units, real `nftables` and fail2ban. Then [`verify.sh`](tests/verify.sh) checks the result, **and the playbook runs a second time and must report `changed=0`**. |
 
@@ -114,9 +115,23 @@ scripts/make-inventory.sh  Terraform outputs to an IAP-ready Ansible inventory
 tests/verify.sh            end-to-end checks on a converged host
 ```
 
+## Cold standby
+
+Off by default. Set `standby_zone` (another zone of the same region, for example `europe-west3-c`) and `terraform apply`
+creates `<name>-standby`: same machine type, its own boot disk, **stopped** (`desired_status = "TERMINATED"`), no public
+address, same network tag and service account. While it is stopped you pay for its disk, not for compute. Terraform
+refuses a zone equal to `zone` or outside `region`.
+
+By default the disk is a blank Ubuntu image, so after starting it you run the Ansible playbook against it. To start from
+your real PBX instead, pick a snapshot (`gcloud compute snapshots list --filter="sourceDisk~<name>-boot"`) and apply
+with `-var standby_restore_snapshot=<snapshot-name>`; that replaces the standby disk, so do it when you need it and not
+before. Moving over is manual: stop the primary, move the static address to the standby
+(`gcloud compute instances delete-access-config` / `add-access-config --access-config-name=external-nat --address=<external_ip>`),
+then start the standby. It is a way to get a PBX back in another zone in minutes, not failover; calls in progress are lost.
+
 ## Limits
 
-- **One VM.** No high availability and no failover address. A snapshot restores the disk; it does not keep calls up.
+- **One VM, and the standby is cold.** No high availability and no failover address. A snapshot restores the disk; it does not keep calls up. `standby_zone` adds a second VM that stays stopped (see [Cold standby](#cold-standby)); moving to it is a manual, minutes-long step.
 - **SIP over UDP by default; TLS is opt-in and you bring the certificate.** Extensions authenticate with digest passwords over UDP, as most trunks do. Set `sip_tls_enabled = true` in Terraform and `asterisk_tls_enabled: true` with `asterisk_tls_cert_file` / `asterisk_tls_key_file` in Ansible to add a `transport-tls` on `tcp/5061` (TLS 1.2 minimum, same source ranges as SIP). The files must already exist on the VM, and the key must be readable by group `asterisk`; nothing here issues or renews certificates, and the client certificate is not verified.
 - **Only IP-authenticated trunks, inbound only.** `asterisk_trunks: [{name: provider, match: ["198.51.100.0/24"]}]` adds an endpoint recognised by source address alone (`identify_by = ip`, so a `From` header naming the trunk gets nobody in), whose calls land in `[from-trunk]` and can only ring an extension. Ranges that cover the whole internet are refused, and the addresses must also be in `firewall_sip_sources` and `firewall_rtp_sources`. There is no registration with a provider, no outbound dialling and no number routing: those depend on your provider.
 - **Local Terraform state.** For a team, copy [`terraform/backend.tf.example`](terraform/backend.tf.example) to `backend.tf`; it explains how to create the bucket first. CI checks that the example is valid once copied.
